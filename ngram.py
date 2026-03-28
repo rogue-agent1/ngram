@@ -1,33 +1,59 @@
 #!/usr/bin/env python3
-"""N-gram analysis — extract and count n-grams from text."""
-import sys, re
+"""ngram - N-gram text analysis and generation."""
+import argparse, random, json
 from collections import Counter
 
-def ngrams(tokens, n=2):
-    return [tuple(tokens[i:i+n]) for i in range(len(tokens)-n+1)]
-
-def char_ngrams(text, n=3):
-    text = text.lower()
+def extract_ngrams(text: str, n: int, word_level: bool = True) -> list:
+    if word_level:
+        tokens = text.split()
+        return [tuple(tokens[i:i+n]) for i in range(len(tokens)-n+1)]
     return [text[i:i+n] for i in range(len(text)-n+1)]
 
-def analyze(text, n=2, top=15):
-    words = re.findall(r'\w+', text.lower())
-    word_ng = Counter(ngrams(words, n))
-    char_ng = Counter(char_ngrams(text, n))
-    print(f"=== Word {n}-grams (top {top}) ===")
-    for ng, c in word_ng.most_common(top):
-        print(f"  {' '.join(ng):30s} {c}")
-    print(f"\n=== Char {n}-grams (top {top}) ===")
-    for ng, c in char_ng.most_common(top):
-        print(f"  {ng!r:10s} {c}")
-    return word_ng, char_ng
+def main():
+    p = argparse.ArgumentParser(description="N-gram analysis")
+    p.add_argument("cmd", choices=["analyze", "generate", "compare"])
+    p.add_argument("text", nargs="?")
+    p.add_argument("-f", "--file")
+    p.add_argument("-n", type=int, default=2)
+    p.add_argument("-c", "--char", action="store_true", help="Character-level")
+    p.add_argument("--top", type=int, default=20)
+    p.add_argument("--length", type=int, default=50, help="Generation length")
+    p.add_argument("--text2")
+    args = p.parse_args()
+    if args.file: text = open(args.file).read()
+    elif args.text: text = args.text
+    else: import sys; text = sys.stdin.read()
+    word = not args.char
+    if args.cmd == "analyze":
+        ngrams = extract_ngrams(text, args.n, word)
+        counts = Counter(ngrams).most_common(args.top)
+        for ng, c in counts:
+            label = " ".join(ng) if isinstance(ng, tuple) else ng
+            print(f"{c:5d} {label}")
+    elif args.cmd == "generate":
+        ngrams = extract_ngrams(text, args.n, word)
+        model = {}
+        for i in range(len(ngrams)-1):
+            key = ngrams[i]
+            nxt = ngrams[i+1][-1] if isinstance(nxt:=ngrams[i+1], tuple) else ngrams[i+1][-1]
+            model.setdefault(key, []).append(nxt)
+        current = random.choice(list(model.keys()))
+        result = list(current) if isinstance(current, tuple) else [current]
+        for _ in range(args.length):
+            if current not in model: break
+            nxt = random.choice(model[current])
+            result.append(nxt)
+            if isinstance(current, tuple):
+                current = current[1:] + (nxt,)
+            else:
+                current = current[1:] + nxt
+        sep = " " if word else ""
+        print(sep.join(result))
+    elif args.cmd == "compare" and args.text2:
+        ng1 = set(extract_ngrams(text, args.n, word))
+        ng2 = set(extract_ngrams(args.text2, args.n, word))
+        jaccard = len(ng1 & ng2) / len(ng1 | ng2) if ng1 | ng2 else 0
+        print(f"Jaccard similarity: {jaccard:.4f}")
 
 if __name__ == "__main__":
-    n = int(sys.argv[1]) if len(sys.argv) > 1 else 2
-    if len(sys.argv) > 2 and sys.argv[2] != "-":
-        text = open(sys.argv[2]).read()
-    elif not sys.stdin.isatty():
-        text = sys.stdin.read()
-    else:
-        text = "the quick brown fox jumps over the lazy dog the fox the dog the quick brown"
-    analyze(text, n)
+    main()
